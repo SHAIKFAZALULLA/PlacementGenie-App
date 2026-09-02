@@ -1,0 +1,33 @@
+import {request,setToken,clearToken} from './client';
+import type * as T from '../types/api';
+export const api={
+ register:(p:{email:string;password:string;full_name:string})=>request<T.User>('/auth/register',{method:'POST',body:JSON.stringify(p)}),
+ login:async(p:{email:string;password:string})=>{const x=await request<T.TokenResponse>('/auth/login',{method:'POST',body:JSON.stringify(p)});setToken(x.access_token);return x},
+ me:()=>request<T.User>('/users/me'),
+ updateMe:(p:{full_name:string})=>request<T.User>('/users/me',{method:'PATCH',body:JSON.stringify(p)}),
+ logout:()=>clearToken(),
+ health:()=>request<{status:string;service:string;database:string}>('/health'),
+ resumes:()=>request<T.Resume[]>('/resumes'),
+ uploadResume:(file:File)=>{const f=new FormData();f.append('file',file);return request<T.Resume>('/resumes/upload',{method:'POST',body:f})},
+ resumeText:(id:number)=>request<T.ResumeText>(`/resumes/${id}/text`),
+ resumeSections:(id:number)=>request<T.ResumeSections>(`/resumes/${id}/sections`),
+ resumeSkills:(id:number)=>request<T.ResumeSkills>(`/resumes/${id}/skills`),
+ resumeStructured:(id:number)=>request<T.StructuredResume>(`/resumes/${id}/structured`),
+ profile:()=>request<T.Profile>('/profile'),
+ updateProfile:(p:Partial<Omit<T.Profile,'id'|'user_id'|'created_at'|'updated_at'>>)=>request<T.Profile>('/profile',{method:'PATCH',body:JSON.stringify(p)}),
+ profileFromResume:(id:number)=>request(`/profile/from-resume/${id}`,{method:'POST'}),
+ jobs:()=>request<T.Job[]>('/job-descriptions'),
+ job:(id:number)=>request<T.JobDetail>(`/job-descriptions/${id}`),
+ createJob:(p:{title:string;company_name?:string;source_url?:string;raw_text:string})=>request<T.JobDetail>('/job-descriptions',{method:'POST',body:JSON.stringify(p)}),
+ deleteJob:(id:number)=>request<void>(`/job-descriptions/${id}`,{method:'DELETE'}),
+ ats:(resume_id:number,job_description_id:number)=>request<T.ATS>('/ats/analyze',{method:'POST',body:JSON.stringify({resume_id,job_description_id})}),
+ gaps:(resume_id:number,job_description_id:number)=>request<T.SkillGap>(`/skill-gaps/analyze?resume_id=${resume_id}&job_description_id=${job_description_id}`,{method:'POST'}),
+ careers:(resume_id:number)=>request<T.Careers>(`/career/recommendations?resume_id=${resume_id}`),
+ analytics:(resume_id:number)=>request<T.Analytics>(`/analytics/dashboard/${resume_id}`),
+ resumeAnalytics:(resume_id:number)=>request<T.Analytics['resume']>(`/analytics/resume/${resume_id}`),
+ history:(resume_id:number)=>request<T.History>(`/analytics/resume/${resume_id}/history`),
+ interview:(p:{role:string;category?:string;difficulty?:string;limit?:number})=>request<T.InterviewPreparation>('/interview/prepare',{method:'POST',body:JSON.stringify(p)}),
+ evaluate:(p:{question:T.InterviewQuestion;answer:string})=>request<T.InterviewEvaluation>('/interview/evaluate',{method:'POST',body:JSON.stringify(p)}),
+ readiness:(p:{resume_score:number;skill_score:number;interview_score:number;job_match_score:number})=>request<T.Readiness>('/readiness/analyze',{method:'POST',body:JSON.stringify(p)}),
+};
+export {getToken} from './client';
