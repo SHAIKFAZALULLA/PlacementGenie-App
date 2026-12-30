@@ -1,4 +1,5 @@
 from functools import lru_cache
+import os
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -27,11 +28,18 @@ class Settings(BaseSettings):
 
     @property
     def frontend_origin_list(self) -> list[str]:
-        return [
+        origins = [
             origin.strip()
             for origin in self.frontend_origins.split(",")
             if origin.strip()
         ]
+        for variable in ("VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_URL"):
+            host = os.getenv(variable, "").strip()
+            if host:
+                origin = host if "://" in host else f"https://{host}"
+                if origin not in origins:
+                    origins.append(origin)
+        return origins
 
     @property
     def max_resume_size_bytes(self) -> int:

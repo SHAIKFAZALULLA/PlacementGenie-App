@@ -1419,3 +1419,20 @@ React + TypeScript
 ```
 
 **PlacementGenie turns a student's resume and career profile into a structured, measurable placement-preparation journey.**
+## Deploy on Vercel
+
+The repository root is the Vercel project root. The root `pyproject.toml` selects the FastAPI entrypoint and builds the Vite frontend; `main.py` exposes the API and serves the generated frontend from the same domain.
+
+Before the first deployment:
+
+1. Import this repository into Vercel with the repository root as the project root.
+2. Add the following production environment variables in Vercel Project Settings:
+   - `DATABASE_URL`: a reachable PostgreSQL URL using `postgresql+psycopg://...`.
+   - `JWT_SECRET_KEY`: a fresh, long random secret. Do not reuse a value from a checked-in example file.
+   - `FRONTEND_ORIGINS`: optional; Vercel production and deployment URLs are added automatically for CORS.
+3. Run the Alembic migrations against the production database from `backend/` before serving traffic: `alembic upgrade head`.
+4. Deploy from Vercel or run `vercel deploy --prod` after linking the project.
+
+Vercel functions have temporary local storage. Resume uploads use `/tmp` there for extraction, while extracted resume data is stored in PostgreSQL. Configure durable object storage before adding features that need to read the original uploaded files after the upload request.
+
+For local builds, the frontend still uses `http://127.0.0.1:8000/api/v1`; production builds default to the same-origin `/api/v1` endpoint.

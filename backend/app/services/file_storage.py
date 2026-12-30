@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
@@ -26,7 +27,8 @@ def get_upload_directory() -> Path:
     directory = Path(settings.upload_directory)
 
     if not directory.is_absolute():
-        directory = Path.cwd() / directory
+        base_directory = Path("/tmp") if os.getenv("VERCEL") else Path.cwd()
+        directory = base_directory / directory
 
     directory.mkdir(
         parents=True,

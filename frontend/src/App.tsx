@@ -113,7 +113,7 @@ function App() {
         {view === 'resumes' && <Resumes resumes={resumes} skills={skills} structured={structured} sections={sections} selected={selectedResume} setSelected={setSelectedResume} onUpload={upload} busy={busy} />}
         {view === 'jobs' && <Jobs jobs={jobs} detail={jobDetail} selected={selectedJob} setSelected={setSelectedJob} onRefresh={refresh} onDelete={async id => { try { await api.deleteJob(id); await refresh(); flash('Job target removed.'); } catch (e) { flash((e as Error).message, true); } }} />}
         {view === 'analysis' && <Analysis ats={ats} gaps={gaps} job={jobDetail} jobs={jobs} selectedJob={selectedJob} setSelectedJob={setSelectedJob} selectedResume={selectedResume} run={runAnalysis} busy={busy} onView={go} />}
-        {view === 'interview' && <Interview careers={careers} />}
+        {view === 'interview' && <Interview careers={careers} account={user?.email || 'guest'} />}
         {view === 'readiness' && <Readiness analytics={analytics} ats={ats} onAnalyze={runAnalysis} />}
         {view === 'analytics' && <AnalyticsPage analytics={analytics} history={history} />}
         {view === 'settings' && <Settings user={user} onLogout={logout} onUserUpdate={setUser} theme={theme} onThemeChange={setTheme} />}
@@ -163,7 +163,9 @@ function Analysis({ ats, gaps, job, jobs, selectedJob, setSelectedJob, selectedR
   return <div className="analysis-page"><section className="analysis-hero"><div><span className="eyebrow">TARGET MATCH</span><h2>{job?.title || 'Select a target role'}</h2><p>{job?.company_name || 'Choose a saved job and compare it with your active resume.'}</p></div><div className="analysis-controls"><select value={selectedJob ?? ''} onChange={e => setSelectedJob(Number(e.target.value) || null)}><option value="">Select job target</option>{jobs.map(j => <option key={j.id} value={j.id}>{j.title}{j.company_name ? ` · ${j.company_name}` : ''}</option>)}</select><button className="primary" disabled={!selectedResume || !selectedJob || busy} onClick={run}>{busy ? 'Analyzing…' : 'Run analysis →'}</button></div></section>{ats ? <><div className="analysis-score-grid"><div className="score-feature"><ScoreRing value={ats.score} label="ATS match" /><div><span className="eyebrow">OVERALL TARGET FIT</span><h3>{ats.score >= 80 ? 'Strong alignment' : ats.score >= 60 ? 'Promising with gaps' : 'Needs targeted improvement'}</h3><p>{ats.matched_count} of {ats.total_count} detected requirements are matched by resume evidence.</p></div></div><Stat label="Required matched" value={`${ats.matched_required_count}/${ats.total_required_count}`} sub="Must-have requirements" /><Stat label="Preferred matched" value={`${ats.matched_preferred_count}/${ats.total_preferred_count}`} sub="Nice-to-have requirements" /><Stat label="Missing skills" value={missing.length} sub="Prioritized below" /></div><div className="analysis-grid"><Section title="Skill match matrix" meta="Resume evidence"><div className="matrix">{ats.matches.map(m => <div className="matrix-row" key={m.skill_id}><div><strong>{m.skill_name}</strong><span>{m.is_required ? 'Required' : 'Preferred'} · weight {m.importance_weight}</span></div><div className={m.matched ? 'match-badge good-bg' : 'match-badge bad-bg'}>{m.matched ? `✓ ${Math.round(m.confidence)}% evidence` : '× Missing'}</div></div>)}</div></Section><Section title="Highest-priority gaps" meta={`${missing.length} to address`}><div className="matrix">{missing.length ? missing.slice(0, 10).map(g => <div className="matrix-row" key={g.skill_id}><div><strong>{g.skill_name}</strong><span>{g.severity} · weight {g.importance_weight}</span></div><span className={g.is_required ? 'required-label' : 'preferred-label'}>{g.is_required ? 'Required' : 'Preferred'}</span></div>) : <Empty title="Excellent coverage" text="No unmatched skills were found for this target." />}</div></Section></div>{gaps?.learning_roadmap && <Section title="Learning roadmap" meta={`${gaps.learning_roadmap.total_missing_skills} missing skills`}><div className="roadmap-grid">{gaps.learning_roadmap.roadmaps.slice(0, 6).map(r => <article className="roadmap-card" key={r.skill_id}><div className="roadmap-top"><span>PRIORITY {r.priority}</span><b>{r.skill_name}</b></div><p>{r.reason}</p><ol>{r.steps.slice(0, 3).map(s => <li key={s.order}><strong>{s.topic}</strong><small>{s.project_task}</small></li>)}</ol></article>)}</div></Section>}</> : <Section title="Run your first target analysis"><Empty title="No analysis yet" text="Select your active resume and a saved job target, then run the matcher." action={jobs.length ? 'Choose a target above' : 'Add a job target'} onClick={() => onView(jobs.length ? 'analysis' : 'jobs')} /></Section>}</div>;
 }
 
-function Interview({ careers }: { careers: Careers | null }) {
+type PracticeRecord = { id: string; role: string; question: string; score: number; createdAt: string };
+
+function Interview({ careers, account }: { careers: Careers | null; account: string }) {
   const interviewRoles = ['Backend Developer', 'Frontend Developer', 'Full Stack Developer', 'Data Analyst', 'Data Scientist', 'ML Engineer', 'DevOps Engineer', 'Cloud Engineer', 'Software Engineer'];
   const recommendedRole = careers?.recommendations[0]?.career.name;
   const [role, setRole] = useState(recommendedRole || 'Software Engineer');
@@ -174,6 +176,17 @@ function Interview({ careers }: { careers: Careers | null }) {
   const [answer, setAnswer] = useState('');
   const [evaluation, setEvaluation] = useState<InterviewEvaluation | null>(null);
   const [busy, setBusy] = useState(false);
+  const historyKey = `placementgenie-practice-${account.toLowerCase()}`;
+  const [practiceHistory, setPracticeHistory] = useState<PracticeRecord[]>(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(historyKey) || '[]');
+      return Array.isArray(saved) ? saved.filter((item): item is PracticeRecord =>
+        item && typeof item.id === 'string' && typeof item.role === 'string' &&
+        typeof item.question === 'string' && typeof item.score === 'number' &&
+        typeof item.createdAt === 'string'
+      ).slice(0, 20) : [];
+    } catch { return []; }
+  });
 
   useEffect(() => {
     if (recommendedRole && interviewRoles.includes(recommendedRole)) {
@@ -186,7 +199,28 @@ function Interview({ careers }: { careers: Careers | null }) {
   }, [recommendedRole]);
 
   const generate = async () => { setBusy(true); try { setPrep(await api.interview({ role, category: category || undefined, difficulty: difficulty || undefined, limit: 10 })); setSelected(null); setEvaluation(null); setAnswer(''); } catch (e) { alert((e as Error).message); } finally { setBusy(false); } };
-  return <div className="interview-layout"><Section title="Question studio" meta="Role-specific practice"><div className="form-grid"><label className="field"><span>Target role</span><select value={role} onChange={e => { setRole(e.target.value); setPrep(null); setSelected(null); setEvaluation(null); setAnswer(''); }}>{interviewRoles.map(r => <option key={r} value={r}>{r}</option>)}</select></label><label className="field"><span>Category</span><select value={category} onChange={e => setCategory(e.target.value)}><option value="">All categories</option><option>technical</option><option>behavioral</option><option>system_design</option></select></label><label className="field"><span>Difficulty</span><select value={difficulty} onChange={e => setDifficulty(e.target.value)}><option value="">All difficulty</option><option>easy</option><option>medium</option><option>hard</option></select></label></div><button className="primary" disabled={busy || !role.trim()} onClick={generate}>{busy ? 'Generating…' : 'Generate questions →'}</button><div className="question-list">{prep?.questions.map(q => <button className={selected?.id === q.id ? 'question-card selected' : 'question-card'} onClick={() => { setSelected(q); setEvaluation(null); }} key={q.id}><div><span>{q.category.replace('_', ' ')}</span><b>{q.difficulty}</b></div><strong>{q.question}</strong><small>{q.focus_areas.join(' · ')}</small></button>) || <Empty text="Generate a question set to start practicing." />}</div></Section><Section title="Practice room" meta={selected ? selected.category : 'Select a question'}>{selected ? <><div className="practice-question"><span>QUESTION</span><strong>{selected.question}</strong><small>Focus: {selected.focus_areas.join(' · ')}</small></div><label className="field"><span>Your answer</span><textarea rows={13} value={answer} onChange={e => setAnswer(e.target.value)} placeholder="Write your answer as if you were in the interview…" /></label><button className="primary" disabled={busy || !answer.trim()} onClick={async () => { setBusy(true); try { setEvaluation(await api.evaluate({ question: selected, answer })); } catch (e) { alert((e as Error).message); } finally { setBusy(false); } }}>{busy ? 'Evaluating…' : 'Evaluate answer →'}</button>{evaluation && <Evaluation result={evaluation} />}</> : <Empty title="Practice room ready" text="Select a generated question on the left to write and evaluate an answer." />}</Section></div>;
+  const evaluateAnswer = async () => {
+    if (!selected || !answer.trim()) return;
+    setBusy(true);
+    try {
+      const result = await api.evaluate({ question: selected, answer });
+      setEvaluation(result);
+      const record: PracticeRecord = {
+        id: crypto.randomUUID(), role, question: selected.question,
+        score: result.score, createdAt: new Date().toISOString(),
+      };
+      setPracticeHistory(current => {
+        const next = [record, ...current].slice(0, 20);
+        localStorage.setItem(historyKey, JSON.stringify(next));
+        return next;
+      });
+    } catch (e) { alert((e as Error).message); } finally { setBusy(false); }
+  };
+  const clearPracticeHistory = () => {
+    localStorage.removeItem(historyKey);
+    setPracticeHistory([]);
+  };
+  return <div className="interview-layout"><Section title="Question studio" meta="Role-specific practice"><div className="form-grid"><label className="field"><span>Target role</span><select value={role} onChange={e => { setRole(e.target.value); setPrep(null); setSelected(null); setEvaluation(null); setAnswer(''); }}>{interviewRoles.map(r => <option key={r} value={r}>{r}</option>)}</select></label><label className="field"><span>Category</span><select value={category} onChange={e => setCategory(e.target.value)}><option value="">All categories</option><option>technical</option><option>behavioral</option><option>system_design</option></select></label><label className="field"><span>Difficulty</span><select value={difficulty} onChange={e => setDifficulty(e.target.value)}><option value="">All difficulty</option><option>easy</option><option>medium</option><option>hard</option></select></label></div><button className="primary" disabled={busy || !role.trim()} onClick={generate}>{busy ? 'Generating…' : 'Generate questions →'}</button><div className="question-list">{prep?.questions.map(q => <button className={selected?.id === q.id ? 'question-card selected' : 'question-card'} onClick={() => { setSelected(q); setEvaluation(null); }} key={q.id}><div><span>{q.category.replace('_', ' ')}</span><b>{q.difficulty}</b></div><strong>{q.question}</strong><small>{q.focus_areas.join(' · ')}</small></button>) || <Empty text="Generate a question set to start practicing." />}</div></Section><Section title="Practice room" meta={selected ? selected.category : 'Select a question'}>{selected ? <><div className="practice-question"><span>QUESTION</span><strong>{selected.question}</strong><small>Focus: {selected.focus_areas.join(' · ')}</small></div><label className="field"><span>Your answer</span><textarea rows={13} value={answer} onChange={e => setAnswer(e.target.value)} placeholder="Write your answer as if you were in the interview…" /></label><button className="primary" disabled={busy || !answer.trim()} onClick={evaluateAnswer}>{busy ? 'Evaluating…' : 'Evaluate answer →'}</button>{evaluation && <Evaluation result={evaluation} />}</> : <Empty title="Practice room ready" text="Select a generated question on the left to write and evaluate an answer." />}<div className="practice-history"><div className="practice-history-head"><strong>Recent practice</strong>{practiceHistory.length > 0 && <button className="secondary" onClick={clearPracticeHistory}>Clear history</button>}</div>{practiceHistory.length ? practiceHistory.map(record => <div className="practice-history-row" key={record.id}><div><strong>{record.role}</strong><span>{record.question}</span><small>{new Date(record.createdAt).toLocaleDateString()}</small></div><b className={scoreClass(record.score)}>{Math.round(record.score)}%</b></div>) : <p className="practice-history-empty">Your evaluated answers will appear here so you can track your practice.</p>}</div></Section></div>;
 }
 function Evaluation({ result }: { result: InterviewEvaluation }) { return <div className="evaluation"><div className="evaluation-score"><strong className={scoreClass(result.score)}>{Math.round(result.score)}%</strong><span>Answer quality</span></div><p>{result.completeness}</p><div className="eval-grid"><div><span>STRENGTHS</span>{result.strengths.map(x => <p key={x}>✓ {x}</p>)}</div><div><span>IMPROVEMENTS</span>{result.improvements.map(x => <p key={x}>→ {x}</p>)}</div></div><div className="recommendation"><span>RECOMMENDATION</span><p>{result.recommendation}</p></div></div>; }
 

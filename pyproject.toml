@@ -1,0 +1,9 @@
+[tool.vercel]
+entrypoint = "backend.vercel:app"
+
+[tool.vercel.scripts]
+build = "npm --prefix frontend ci && npm --prefix frontend run build"
+
+[tool.pytest.ini_options]
+pythonpath = ["backend"]
+testpaths = ["backend/app", "backend/tests"]
